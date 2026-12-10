@@ -84,7 +84,7 @@ export default function useProductVariants({ isSneakers }) {
           return prev
             .map((v, idx) =>
               idx === existingSingleIdx
-                ? { ...v, isActive: true, stock: v.stock > 0 ? v.stock : 10 }
+                ? { ...v, isActive: true, stock: v.stock > 0 ? v.stock : DEFAULT_STOCK_ON_ADD }
                 : v.id != null
                   ? { ...v, isActive: false }
                   : null
@@ -99,7 +99,7 @@ export default function useProductVariants({ isSneakers }) {
             localKey: `single-${Date.now()}`,
             id: null,
             size: singleSizeLabel || 'Único',
-            stock: 10,
+            stock: DEFAULT_STOCK_ON_ADD,
             isActive: true,
           },
         ];

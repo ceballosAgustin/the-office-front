@@ -15,7 +15,7 @@ export function isAcceptedImageFile(file) {
 
 export const QUICK_SIZES = ['S', 'M', 'L', 'XL', 'XXL'];
 export const QUICK_SNEAKER_SIZES = ['7', '7.5', '8', '8.5', '9', '9.5', '10', '10.5', '11'];
-export const DEFAULT_STOCK_ON_ADD = 5;
+export const DEFAULT_STOCK_ON_ADD = 1;
 
 const SINGLE_SIZE_NAMES = new Set(['unico', 'único', 'one size', 'onesize', 'u', 'sin talle']);
 
@@ -38,14 +38,14 @@ export function detectInitialSizingMode(variants) {
 export function buildDefaultVariants(isSneakers) {
   return isSneakers
     ? [
-        { localKey: 'new-8', id: null, size: '8', stock: 5, isActive: true },
-        { localKey: 'new-8.5', id: null, size: '8.5', stock: 8, isActive: true },
-        { localKey: 'new-9', id: null, size: '9', stock: 5, isActive: true },
+        { localKey: 'new-8', id: null, size: '8', stock: DEFAULT_STOCK_ON_ADD, isActive: true },
+        { localKey: 'new-8.5', id: null, size: '8.5', stock: DEFAULT_STOCK_ON_ADD, isActive: true },
+        { localKey: 'new-9', id: null, size: '9', stock: DEFAULT_STOCK_ON_ADD, isActive: true },
       ]
     : [
-        { localKey: 'new-S', id: null, size: 'S', stock: 5, isActive: true },
-        { localKey: 'new-M', id: null, size: 'M', stock: 8, isActive: true },
-        { localKey: 'new-L', id: null, size: 'L', stock: 5, isActive: true },
+        { localKey: 'new-S', id: null, size: 'S', stock: DEFAULT_STOCK_ON_ADD, isActive: true },
+        { localKey: 'new-M', id: null, size: 'M', stock: DEFAULT_STOCK_ON_ADD, isActive: true },
+        { localKey: 'new-L', id: null, size: 'L', stock: DEFAULT_STOCK_ON_ADD, isActive: true },
       ];
 }
 
