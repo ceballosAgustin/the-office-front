@@ -13,6 +13,7 @@ import { toast } from './ui/Toast';
 import {
   fetchAdminInquiryById,
   updateAdminInquiryStatus,
+  updateAdminInquiryItems,
   confirmAdminInquiry,
   formatPrice,
   getOptimizedImageUrl,
@@ -23,6 +24,12 @@ import { formatArgentinaDateTime } from '../../../utils/date';
 
 const PLACEHOLDER_IMAGE =
   'data:image/svg+xml;charset=UTF-8,%3Csvg%20width%3D%22400%22%20height%3D%22500%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3Crect%20width%3D%22100%25%22%20height%3D%22100%25%22%20fill%3D%22%23F2F2F0%22%2F%3E%3Ctext%20x%3D%2250%25%22%20y%3D%2250%25%22%20dominant-baseline%3D%22middle%22%20text-anchor%3D%22middle%22%20font-family%3D%22sans-serif%22%20font-size%3D%2212%22%20fill%3D%22%231D110D80%22%3ESIN%20IMAGEN%3C%2Ftext%3E%3C%2Fsvg%3E';
+
+// Mismo tope que el backend (OrderService.MAX_QUANTITY_PER_VARIANT)
+const MAX_QUANTITY_PER_ITEM = 99;
+
+const STEPPER_BUTTON_CLASS =
+  'grid size-9 place-items-center rounded-full text-lg leading-none text-brand-dark hover:bg-brand-dark/[0.06] disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer';
 
 /**
  * @param {Object} [props]
@@ -65,6 +72,11 @@ export default function AdminInquiryDetailView({ inquiryId: propInquiryId = null
   const [confirmFieldErrors, setConfirmFieldErrors] = useState({});
 
   const [createdOrder, setCreatedOrder] = useState(null);
+
+  // Edición de ítems antes de confirmar: { [itemId]: cantidad }; las líneas quitadas no están
+  const [draftQuantities, setDraftQuantities] = useState(null);
+  const [isSavingItems, setIsSavingItems] = useState(false);
+  const isEditingItems = draftQuantities !== null;
 
   const loadInquiry = useCallback(async () => {
     if (!hasResolvedUrl) return;
@@ -139,6 +151,60 @@ export default function AdminInquiryDetailView({ inquiryId: propInquiryId = null
       toast.error(err?.message || 'No se pudo cerrar la consulta como no concretada.');
     } finally {
       setIsUpdatingStatus(false);
+    }
+  };
+
+  const startEditingItems = () => {
+    if (!inquiry || !Array.isArray(inquiry.items)) return;
+    const draft = {};
+    for (const item of inquiry.items) {
+      if (item.id != null) draft[item.id] = Number(item.quantity) || 1;
+    }
+    setDraftQuantities(draft);
+  };
+
+  const cancelEditingItems = () => setDraftQuantities(null);
+
+  const changeDraftQuantity = (itemId, delta) => {
+    setDraftQuantities((prev) => {
+      if (!prev || prev[itemId] == null) return prev;
+      const next = Math.min(MAX_QUANTITY_PER_ITEM, Math.max(1, prev[itemId] + delta));
+      return { ...prev, [itemId]: next };
+    });
+  };
+
+  const removeDraftItem = (itemId) => {
+    setDraftQuantities((prev) => {
+      if (!prev || Object.keys(prev).length <= 1) return prev;
+      const { [itemId]: _removed, ...rest } = prev;
+      return rest;
+    });
+  };
+
+  const handleSaveItems = async () => {
+    if (!inquiry || !draftQuantities || isSavingItems) return;
+    const lines = inquiry.items
+      .filter((item) => item.id != null && draftQuantities[item.id] != null)
+      .map((item) => ({ itemId: item.id, quantity: draftQuantities[item.id] }));
+    if (lines.length === 0) {
+      toast.error('La consulta debe conservar al menos un artículo.');
+      return;
+    }
+
+    setIsSavingItems(true);
+    try {
+      const updated = await updateAdminInquiryItems(inquiry.id, lines);
+      setInquiry(updated);
+      setDraftQuantities(null);
+      toast.success(`Se actualizaron los artículos de ${updated.inquiryNumber}.`);
+    } catch (err) {
+      if (err?.status === 401) {
+        window.location.replace('/admin/login?reason=expired');
+        return;
+      }
+      toast.error(err?.message || 'No se pudieron guardar los cambios de la consulta.');
+    } finally {
+      setIsSavingItems(false);
     }
   };
 
@@ -238,10 +304,23 @@ export default function AdminInquiryDetailView({ inquiryId: propInquiryId = null
   };
 
   const isClosed = inquiry?.status === 'CONVERTED' || inquiry?.status === 'NOT_CONVERTED';
-  const totalUnits = Array.isArray(inquiry?.items)
-    ? inquiry.items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
-    : 0;
-  const busy = isUpdatingStatus || isConfirmingSale;
+
+  // En modo edición se muestran solo las líneas que quedan, con la cantidad del borrador
+  const visibleItems = Array.isArray(inquiry?.items)
+    ? isEditingItems
+      ? inquiry.items
+          .filter((item) => item.id != null && draftQuantities[item.id] != null)
+          .map((item) => {
+            const quantity = draftQuantities[item.id];
+            return { ...item, quantity, subtotal: (Number(item.unitPrice) || 0) * quantity };
+          })
+      : inquiry.items
+    : [];
+  const totalUnits = visibleItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const displayedTotal = isEditingItems
+    ? visibleItems.reduce((sum, item) => sum + (Number(item.subtotal) || 0), 0)
+    : Number(inquiry?.totalAmount) || 0;
+  const busy = isUpdatingStatus || isConfirmingSale || isSavingItems || isEditingItems;
 
   const moreItems = inquiry
     ? [
@@ -391,14 +470,32 @@ export default function AdminInquiryDetailView({ inquiryId: propInquiryId = null
             >
               <div className="flex items-baseline justify-between gap-3 px-4 pt-4 sm:px-6 sm:pt-5">
                 <h2 className="text-base font-semibold text-brand-dark">Artículos</h2>
-                <span className="text-sm text-ink-muted tabular-nums">
-                  {totalUnits} {totalUnits === 1 ? 'unidad' : 'unidades'}
-                </span>
+                <div className="flex items-center gap-3">
+                  <span className="text-sm text-ink-muted tabular-nums">
+                    {totalUnits} {totalUnits === 1 ? 'unidad' : 'unidades'}
+                  </span>
+                  {!isClosed && !isEditingItems && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={startEditingItems}
+                      disabled={isUpdatingStatus || isConfirmingSale}
+                    >
+                      Editar
+                    </Button>
+                  )}
+                </div>
               </div>
 
+              {isEditingItems && (
+                <p className="mx-4 mt-3 rounded-ctl bg-sunken px-3 py-2 text-footnote text-ink-muted sm:mx-6">
+                  Ajustá cantidades o quitá artículos. El stock se descuenta recién al confirmar la venta, solo de lo que quede.
+                </p>
+              )}
+
               <ul className="mt-2 divide-y divide-brand-dark/[0.07]">
-                {Array.isArray(inquiry.items) && inquiry.items.length > 0 ? (
-                  inquiry.items.map((item, idx) => {
+                {visibleItems.length > 0 ? (
+                  visibleItems.map((item, idx) => {
                     const imgSrc = item.imageUrl && item.imageUrl.trim() ? item.imageUrl : PLACEHOLDER_IMAGE;
                     return (
                       <li
@@ -424,12 +521,58 @@ export default function AdminInquiryDetailView({ inquiryId: propInquiryId = null
                           <p className="mt-0.5 text-[13px] text-ink-muted">
                             Talle {item.size || 'Único'} · {formatPrice(Number(item.unitPrice) || 0)} c/u
                           </p>
-                          <div className="mt-1 flex items-baseline justify-between gap-2 text-sm">
-                            <span className="text-ink-muted tabular-nums">× {item.quantity}</span>
-                            <span className="font-semibold tabular-nums text-brand-dark">
-                              {formatPrice(Number(item.subtotal) || 0)}
-                            </span>
-                          </div>
+                          {isEditingItems ? (
+                            <div className="mt-1.5 flex items-center justify-between gap-2 text-sm">
+                              <div className="flex items-center gap-1">
+                                <div
+                                  className="flex items-center rounded-full bg-white shadow-hairline"
+                                  role="group"
+                                  aria-label={`Cantidad de ${item.productTitle || 'producto'}`}
+                                >
+                                  <button
+                                    type="button"
+                                    className={STEPPER_BUTTON_CLASS}
+                                    onClick={() => changeDraftQuantity(item.id, -1)}
+                                    disabled={isSavingItems || item.quantity <= 1}
+                                    aria-label="Restar una unidad"
+                                  >
+                                    −
+                                  </button>
+                                  <span className="min-w-7 text-center font-semibold tabular-nums text-brand-dark" aria-live="polite">
+                                    {item.quantity}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    className={STEPPER_BUTTON_CLASS}
+                                    onClick={() => changeDraftQuantity(item.id, 1)}
+                                    disabled={isSavingItems || item.quantity >= MAX_QUANTITY_PER_ITEM}
+                                    aria-label="Sumar una unidad"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="min-h-9 rounded-full px-3 text-footnote font-medium text-red-800 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-35 cursor-pointer"
+                                  onClick={() => removeDraftItem(item.id)}
+                                  disabled={isSavingItems || visibleItems.length <= 1}
+                                  title={visibleItems.length <= 1 ? 'La consulta debe conservar al menos un artículo' : undefined}
+                                >
+                                  Quitar
+                                </button>
+                              </div>
+                              <span className="font-semibold tabular-nums text-brand-dark">
+                                {formatPrice(Number(item.subtotal) || 0)}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="mt-1 flex items-baseline justify-between gap-2 text-sm">
+                              <span className="text-ink-muted tabular-nums">× {item.quantity}</span>
+                              <span className="font-semibold tabular-nums text-brand-dark">
+                                {formatPrice(Number(item.subtotal) || 0)}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </li>
                     );
@@ -439,12 +582,23 @@ export default function AdminInquiryDetailView({ inquiryId: propInquiryId = null
                 )}
               </ul>
 
-              <div className="flex items-center justify-between rounded-b-card bg-sunken px-4 py-3.5 sm:px-6">
+              <div className={`flex items-center justify-between bg-sunken ${isEditingItems ? "" : "rounded-b-card"} px-4 py-3.5 sm:px-6`}>
                 <span className="text-sm font-medium text-brand-dark">Total estimado</span>
                 <span className="text-lg font-semibold tabular-nums text-brand-dark">
-                  {formatPrice(Number(inquiry.totalAmount) || 0)}
+                  {formatPrice(displayedTotal)}
                 </span>
               </div>
+
+              {isEditingItems && (
+                <div className="flex flex-col-reverse gap-2 border-t border-brand-dark/[0.07] px-4 py-3.5 sm:flex-row sm:justify-end sm:px-6">
+                  <Button variant="ghost" onClick={cancelEditingItems} disabled={isSavingItems}>
+                    Cancelar
+                  </Button>
+                  <Button onClick={handleSaveItems} disabled={isSavingItems}>
+                    {isSavingItems ? 'Guardando…' : 'Guardar cambios'}
+                  </Button>
+                </div>
+              )}
             </Card>
 
             {/* Datos + acciones */}
@@ -497,7 +651,7 @@ export default function AdminInquiryDetailView({ inquiryId: propInquiryId = null
           </div>
 
           {/* Barra de acciones fija (celu / tablet) */}
-          {!isClosed && (
+          {!isClosed && !isEditingItems && (
             <div className="fixed inset-x-0 bottom-0 z-30 border-t border-brand-dark/[0.08] bg-brand-light px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:hidden">
               <div className="mx-auto flex max-w-[1180px] items-center gap-2">{actionButtons('up')}</div>
             </div>

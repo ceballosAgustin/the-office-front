@@ -1310,6 +1310,26 @@ export async function updateAdminInquiryStatus(
   });
 }
 
+export interface UpdateInquiryItemLine {
+  itemId: number;
+  quantity: number;
+}
+
+/**
+ * Edits the items of an open inquiry (NEW or IN_PROGRESS) before confirming the sale:
+ * PUT /api/admin/inquiries/{id}/items (ROLE_ADMIN).
+ * Lines not sent are removed. Stock is not touched here; it is deducted on confirm.
+ */
+export async function updateAdminInquiryItems(
+  id: string | number,
+  items: UpdateInquiryItemLine[]
+): Promise<InquiryResponse> {
+  return fetchAdminJson<InquiryResponse>(`/admin/inquiries/${encodeURIComponent(String(id))}/items`, {
+    method: 'PUT',
+    body: JSON.stringify({ items }),
+  });
+}
+
 /**
  * Confirms a sale from an inquiry: POST /api/admin/inquiries/{id}/confirm
  */
