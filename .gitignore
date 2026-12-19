@@ -25,3 +25,5 @@ pnpm-debug.log*
 
 # design proposals and mockups (local only)
 docs/
+
+.wrangler/

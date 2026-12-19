@@ -1,0 +1,11 @@
+{
+  // Sitio 100% estático: Wrangler sube dist/ como static assets (sin adaptador de Astro).
+  // Tener este archivo evita la autoconfiguración de `wrangler deploy` (astro add cloudflare).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "the-office-front",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}
